@@ -1,21 +1,15 @@
 from fastapi import FastAPI
 from fastapi.responses import HTMLResponse
-from models import create_pool, get_all_users
+from models import get_all_users
 from config import ADMIN_HOST, ADMIN_PORT
 import uvicorn
 
 app = FastAPI(title="SWILL NEXUS Admin Panel")
 
-pool = None
-
 @app.on_event("startup")
-async def startup():
-    global pool
-    pool = await create_pool()
-
 @app.get("/leads", response_class=HTMLResponse)
 async def get_leads():
-    users = await get_all_users(pool)
+    users = await get_all_users()
     html = """
     <html>
     <head><title>SWILL NEXUS Leads</title></head>

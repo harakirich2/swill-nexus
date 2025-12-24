@@ -7,7 +7,7 @@ from aiogram.fsm.state import State, StatesGroup
 from aiogram.filters import Command
 from aiogram.types import InlineKeyboardMarkup, InlineKeyboardButton
 from config import BOT_TOKEN
-from models import create_pool, init_db, save_user, save_contact_request, get_user_data
+from models import init_db, save_user, save_contact_request, get_user_data
 
 # Configure logging
 logging.basicConfig(level=logging.INFO)
@@ -24,9 +24,6 @@ class Onboarding(StatesGroup):
 bot = Bot(token=BOT_TOKEN)
 storage = MemoryStorage()
 dp = Dispatcher(storage=storage)
-
-# Database pool
-pool = None
 
 @dp.message(Command("start"))
 async def cmd_start(message: types.Message, state: FSMContext):
@@ -83,7 +80,7 @@ async def process_pain_points(message: types.Message, state: FSMContext):
     business_type = data.get("business_type")
     industry = data.get("industry")
     budget = data.get("budget")
-    await save_user(pool, message.from_user.id, business_type, industry, budget, selected)
+    await save_user(message.from_user.id, business_type, industry, budget, selected)
     # Generate simple proposal
     proposal = generate_proposal(business_type, industry, budget, selected)
     await message.answer(f"Thank you! Here's your personalized proposal:\n\n{proposal}")
@@ -129,7 +126,7 @@ async def process_contact_callback(callback_query: types.CallbackQuery, state: F
 async def process_contact(message: types.Message, state: FSMContext):
     contact_info = message.text
     # Get user data from DB
-    user_data = await get_user_data(pool, message.from_user.id)
+    user_data = await get_user_data(message.from_user.id)
     if user_data:
         business_type = user_data['business_type']
         industry = user_data['industry']
@@ -142,7 +139,7 @@ async def process_contact(message: types.Message, state: FSMContext):
             response = "Thank you! We will contact you for a personal consultation."
     else:
         response = "Thank you! We will contact you."
-    await save_contact_request(pool, message.from_user.id, contact_info)
+    await save_contact_request(message.from_user.id, contact_info)
     await message.answer(response)
     await state.clear()
     if business_type == "B2B" and industry == "SaaS" and budget == "$5k+" and "Too much manual work" in pain_points:
@@ -160,9 +157,7 @@ async def process_contact(message: types.Message, state: FSMContext):
     return message
 
 async def main():
-    global pool
-    pool = await create_pool()
-    await init_db(pool)
+    await init_db()
     await dp.start_polling(bot)
 
 if __name__ == "__main__":

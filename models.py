@@ -1,54 +1,58 @@
-import asyncpg
-from config import DATABASE_URL
+import aiosqlite
+import json
 
-async def create_pool():
-    return await asyncpg.create_pool(DATABASE_URL)
-
-async def init_db(pool):
-    async with pool.acquire() as conn:
-        await conn.execute("""
+async def init_db():
+    async with aiosqlite.connect('swill_bot.db') as db:
+        await db.execute("""
             CREATE TABLE IF NOT EXISTS users (
-                id SERIAL PRIMARY KEY,
-                telegram_id BIGINT UNIQUE NOT NULL,
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                telegram_id INTEGER UNIQUE NOT NULL,
                 business_type TEXT,
                 industry TEXT,
                 budget TEXT,
-                pain_points TEXT[],
-                contact_requested BOOLEAN DEFAULT FALSE,
+                pain_points TEXT,
+                contact_requested INTEGER DEFAULT 0,
                 contact_info TEXT,
-                created_at TIMESTAMP DEFAULT NOW()
+                created_at TEXT DEFAULT CURRENT_TIMESTAMP
             )
         """)
-        # Add columns if they don't exist
-        await conn.execute("""
-            ALTER TABLE users ADD COLUMN IF NOT EXISTS contact_requested BOOLEAN DEFAULT FALSE
-        """)
-        await conn.execute("""
-            ALTER TABLE users ADD COLUMN IF NOT EXISTS contact_info TEXT
-        """)
+        await db.commit()
 
-async def save_user(pool, telegram_id, business_type=None, industry=None, budget=None, pain_points=None):
-    async with pool.acquire() as conn:
-        await conn.execute("""
-            INSERT INTO users (telegram_id, business_type, industry, budget, pain_points)
-            VALUES ($1, $2, $3, $4, $5)
-            ON CONFLICT (telegram_id) DO UPDATE SET
-                business_type = EXCLUDED.business_type,
-                industry = EXCLUDED.industry,
-                budget = EXCLUDED.budget,
-                pain_points = EXCLUDED.pain_points
-        """, telegram_id, business_type, industry, budget, pain_points)
+async def save_user(telegram_id, business_type=None, industry=None, budget=None, pain_points=None):
+    pain_points_str = json.dumps(pain_points) if pain_points else None
+    async with aiosqlite.connect('swill_bot.db') as db:
+        await db.execute("""
+            INSERT OR REPLACE INTO users (telegram_id, business_type, industry, budget, pain_points)
+            VALUES (?, ?, ?, ?, ?)
+        """, (telegram_id, business_type, industry, budget, pain_points_str))
+        await db.commit()
 
-async def save_contact_request(pool, telegram_id, contact_info):
-    async with pool.acquire() as conn:
-        await conn.execute("""
-            UPDATE users SET contact_requested = TRUE, contact_info = $2 WHERE telegram_id = $1
-        """, telegram_id, contact_info)
+async def save_contact_request(telegram_id, contact_info):
+    async with aiosqlite.connect('swill_bot.db') as db:
+        await db.execute("""
+            UPDATE users SET contact_requested = 1, contact_info = ? WHERE telegram_id = ?
+        """, (contact_info, telegram_id))
+        await db.commit()
 
-async def get_user_data(pool, telegram_id):
-    async with pool.acquire() as conn:
-        return await conn.fetchrow("SELECT * FROM users WHERE telegram_id = $1", telegram_id)
+async def get_user_data(telegram_id):
+    async with aiosqlite.connect('swill_bot.db') as db:
+        cursor = await db.execute("SELECT * FROM users WHERE telegram_id = ?", (telegram_id,))
+        row = await cursor.fetchone()
+        if row:
+            columns = [desc[0] for desc in cursor.description]
+            user = dict(zip(columns, row))
+            if user.get('pain_points'):
+                user['pain_points'] = json.loads(user['pain_points'])
+            return user
+        return None
 
-async def get_all_users(pool):
-    async with pool.acquire() as conn:
-        return await conn.fetch("SELECT * FROM users")
+async def get_all_users():
+    async with aiosqlite.connect('swill_bot.db') as db:
+        cursor = await db.execute("SELECT * FROM users")
+        rows = await cursor.fetchall()
+        columns = [desc[0] for desc in cursor.description]
+        users = [dict(zip(columns, row)) for row in rows]
+        for user in users:
+            if user.get('pain_points'):
+                user['pain_points'] = json.loads(user['pain_points'])
+        return users
